@@ -7,5 +7,5 @@ foreach ($k in $urls.Keys) { Write-Host ("  {0,-24} {1}" -f $k, $urls[$k]) }
 $e = Read-DotEnv
 if ($e.LANGFUSE_INIT_USER_EMAIL) {
     Write-Host ""
-    Write-Host ("  Langfuse login: {0}  (password: LANGFUSE_INIT_USER_PASSWORD in .env)" -f $e.LANGFUSE_INIT_USER_EMAIL)
+    Write-Host ("  Langfuse login: {0} / {1}" -f $e.LANGFUSE_INIT_USER_EMAIL, $e.LANGFUSE_INIT_USER_PASSWORD)
 }
