@@ -2,25 +2,25 @@
 
 ## 1. Repository scaffolding and configuration
 
-- [ ] 1.1 Create `.gitignore` covering `.env`, `bin/`, `obj/`, `.vs/`, and verify `git check-ignore .env` reports it ignored
-- [ ] 1.2 Look up current stable releases of agentgateway, otel-collector-contrib, Langfuse (web/worker), Postgres, ClickHouse, Redis and MinIO, and record them as `*_IMAGE_TAG` values in `.env.example`; verify none is `latest`
-- [ ] 1.3 Complete `.env.example` with documented placeholders for Azure OpenAI (endpoint host, deployment, API version, key), Langfuse bootstrap (org/project ids, `pk-lf-`/`sk-lf-` keys, admin user email/password), Langfuse internals (NEXTAUTH secret, salt, encryption key, DB/ClickHouse/Redis/MinIO passwords) and overridable host ports; verify every variable referenced later in compose appears there
+- [x] 1.1 Create `.gitignore` covering `.env`, `bin/`, `obj/`, `.vs/`, and verify `git check-ignore .env` reports it ignored
+- [x] 1.2 Look up current stable releases of agentgateway, otel-collector-contrib, Langfuse (web/worker), Postgres, ClickHouse, Redis and MinIO, and record them as `*_IMAGE_TAG` values in `.env.example`; verify none is `latest`
+- [x] 1.3 Complete `.env.example` with documented placeholders for Azure OpenAI (endpoint host, deployment, API version, key), Langfuse bootstrap (org/project ids, `pk-lf-`/`sk-lf-` keys, admin user email/password), Langfuse internals (NEXTAUTH secret, salt, encryption key, DB/ClickHouse/Redis/MinIO passwords) and overridable host ports; verify every variable referenced later in compose appears there
 
 ## 2. Langfuse stack
 
-- [ ] 2.1 Add postgres, clickhouse, redis and minio services to `docker-compose.yml` (project `agw-poc`, named volumes, healthchecks, only MinIO published on `${MINIO_PORT:-9090}`), derived from Langfuse's official compose; verify `docker compose -p agw-poc --env-file .env config` validates
-- [ ] 2.2 Add langfuse-worker and langfuse-web services with `depends_on: service_healthy` and the `LANGFUSE_INIT_*` headless-provisioning env vars from `.env`; verify `docker compose up -d --wait langfuse-web` succeeds
-- [ ] 2.3 Verify headless provisioning: log in at `http://localhost:3000` with the `.env` admin credentials and confirm the project exists with the configured public key
+- [x] 2.1 Add postgres, clickhouse, redis and minio services to `docker-compose.yml` (project `agw-poc`, named volumes, healthchecks, only MinIO published on `${MINIO_PORT:-9090}`), derived from Langfuse's official compose; verify `docker compose -p agw-poc --env-file .env config` validates
+- [x] 2.2 Add langfuse-worker and langfuse-web services with `depends_on: service_healthy` and the `LANGFUSE_INIT_*` headless-provisioning env vars from `.env`; verify `docker compose up -d --wait langfuse-web` succeeds
+- [x] 2.3 Verify headless provisioning: log in at `http://localhost:3000` with the `.env` admin credentials and confirm the project exists with the configured public key
 
 ## 3. OpenTelemetry Collector
 
-- [ ] 3.1 Write `config/otel-collector/config.yaml` with otlp receiver (grpc 4317, http 4318), memory_limiter + batch processors, `basicauth/client` extension using Langfuse keys from env, `otlphttp/langfuse` exporter to `http://langfuse-web:3000/api/public/otel`, `debug` exporter, and `health_check` on 13133; verify it passes `otelcol-contrib validate --config` (run in the pinned image)
-- [ ] 3.2 Add the `otel-collector` service (contrib image, config mount, Langfuse key env, ports 4317/4318/13133, healthcheck); verify `curl http://localhost:13133` returns 200
-- [ ] 3.3 Send a synthetic span to `localhost:4318` (for example with `telemetrygen` or a curl OTLP/JSON payload) and verify it appears as a trace in the Langfuse project; also confirm a deliberately wrong key produces an export error in collector logs, then restore it
+- [x] 3.1 Write `config/otel-collector/config.yaml` with otlp receiver (grpc 4317, http 4318), memory_limiter + batch processors, `basicauth/client` extension using Langfuse keys from env, `otlphttp/langfuse` exporter to `http://langfuse-web:3000/api/public/otel`, `debug` exporter, and `health_check` on 13133; verify it passes `otelcol-contrib validate --config` (run in the pinned image)
+- [x] 3.2 Add the `otel-collector` service (contrib image, config mount, Langfuse key env, ports 4317/4318/13133, healthcheck); verify `curl http://localhost:13133` returns 200
+- [x] 3.3 Send a synthetic span to `localhost:4318` (for example with `telemetrygen` or a curl OTLP/JSON payload) and verify it appears as a trace in the Langfuse project; also confirm a deliberately wrong key produces an export error in collector logs, then restore it
 
 ## 4. agentgateway
 
-- [ ] 4.1 Write `config/agentgateway/config.yaml` for the pinned version: bind `:8080`, route to an Azure OpenAI AI backend (host, deployment, API version from env), backend auth with `AZURE_OPENAI_API_KEY`, OTLP tracing to `otel-collector:4317`, admin on `0.0.0.0:15000`; verify the container starts without config errors in `docker compose logs agentgateway`
+- [x] 4.1 Write `config/agentgateway/config.yaml` for the pinned version: bind `:8080`, route to an Azure OpenAI AI backend (host, deployment, API version from env), backend auth with `AZURE_OPENAI_API_KEY`, OTLP tracing to `otel-collector:4317`, admin on `0.0.0.0:15000`; verify the container starts without config errors in `docker compose logs agentgateway`
 - [ ] 4.2 Add the `agentgateway` service (pinned image, config mount, Azure env from `.env`, ports 8080/15000); verify `curl http://localhost:8080/v1/chat/completions` with an OpenAI-format body and no Azure key returns a completion
 - [ ] 4.3 Verify an invalid Azure key yields a non-2xx response from the gateway, that `http://localhost:15000/ui` loads, and that a gateway span for the request reaches the collector (visible in the `debug` exporter output)
 

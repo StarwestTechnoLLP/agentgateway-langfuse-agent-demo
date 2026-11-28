@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# agentgateway (standalone, v1.7.x) - OpenAI-compatible LLM proxy to Azure OpenAI.
+# Dollar-brace variables are expanded from the container environment (set from .env by
+# compose). NOTE: agentgateway expands them even inside comments, so never write a
+# dollar-brace placeholder in a comment in this file.
+
+config:
+  # Admin UI (http://localhost:15000/ui). Bound to all interfaces so the host can reach it.
+  adminAddr: 0.0.0.0:15000
+  readinessAddr: 0.0.0.0:15021
+
+frontendPolicies:
+  tracing:
+    host: otel-collector:4317
+    protocol: grpc
+    # Start a trace for requests that arrive without one; continue incoming traces (default).
+    randomSampling: true
+    # agentgateway emits OpenTelemetry GenAI semconv attributes by default. These extra
+    # attributes add the prompt/completion and token names Langfuse maps to a generation
+    # (mirrors upstream examples/llm-telemetry/tracing/langfuse.yaml).
+    attributes:
+      gen_ai.system: 'llm.provider'
+      gen_ai.prompt: 'flattenRecursive(llm.prompt)'
+      gen_ai.completion: 'flattenRecursive(llm.completion.map(c, {"role":"assistant", "content": c}))'
+      gen_ai.usage.completion_tokens: 'llm.outputTokens'
+      gen_ai.usage.prompt_tokens: 'llm.inputTokens'
+    resources:
+      service.name: '"agentgateway"'
+
+# LLM routes attach to the gateway named "default".
+gateways:
+  default:
+    port: 8080
+
+llm:
+  models:
+    # Clients request the AGW_MODEL name; the gateway sends it to the Azure deployment.
+    - name: ${AGW_MODEL}
+      provider: azure
+      params:
+        model: ${AZURE_OPENAI_DEPLOYMENT}
+        azureResourceName: ${AZURE_OPENAI_RESOURCE_NAME}
+        azureResourceType: openAI
+        azureApiVersion: ${AZURE_OPENAI_API_VERSION}
+        # Held only by the gateway; clients never see it.
+        apiKey: ${AZURE_OPENAI_API_KEY}
