@@ -21,8 +21,8 @@
 ## 4. agentgateway
 
 - [x] 4.1 Write `config/agentgateway/config.yaml` for the pinned version: bind `:8080`, route to an Azure OpenAI AI backend (host, deployment, API version from env), backend auth with `AZURE_OPENAI_API_KEY`, OTLP tracing to `otel-collector:4317`, admin on `0.0.0.0:15000`; verify the container starts without config errors in `docker compose logs agentgateway`
-- [ ] 4.2 Add the `agentgateway` service (pinned image, config mount, Azure env from `.env`, ports 8080/15000); verify `curl http://localhost:8080/v1/chat/completions` with an OpenAI-format body and no Azure key returns a completion
-- [ ] 4.3 Verify an invalid Azure key yields a non-2xx response from the gateway, that `http://localhost:15000/ui` loads, and that a gateway span for the request reaches the collector (visible in the `debug` exporter output)
+- [x] 4.2 Add the `agentgateway` service (pinned image, config mount, Azure env from `.env`, ports 8080/15000); verify `curl http://localhost:8080/v1/chat/completions` with an OpenAI-format body and no Azure key returns a completion
+- [x] 4.3 Verify an invalid Azure key yields a non-2xx response from the gateway, that `http://localhost:15000/ui` loads, and that a gateway span for the request reaches the collector (visible in the `debug` exporter output)
 
 ## 5. Makefile and lifecycle scripts
 
@@ -36,21 +36,21 @@
 ## 6. Microsoft Agent Framework agent (.NET)
 
 - [x] 6.1 Create `src/PocAgent` (.NET 10 console) with pinned NuGet packages `Microsoft.Agents.AI`, `Microsoft.Agents.AI.OpenAI`, `OpenTelemetry`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `OpenTelemetry.Instrumentation.Http`; verify `dotnet build` succeeds
-- [ ] 6.2 Implement the agent: OpenAI-compatible chat client pointing to `AGW_BASE_URL` (default `http://localhost:8080/v1`) with a placeholder key and model `AGW_MODEL`, agent instructions, and a `get_current_time(city)` function tool; one-shot mode from args, interactive loop otherwise; verify `dotnet run -- "hello"` prints an answer with no Azure variables set
+- [x] 6.2 Implement the agent: OpenAI-compatible chat client pointing to `AGW_BASE_URL` (default `http://localhost:8080/v1`) with a placeholder key and model `AGW_MODEL`, agent instructions, and a `get_current_time(city)` function tool; one-shot mode from args, interactive loop otherwise; verify `dotnet run -- "hello"` prints an answer with no Azure variables set
 - [x] 6.3 Handle gateway-unreachable errors: print the endpoint and exit non-zero; verify by running with the gateway stopped
 - [x] 6.4 Add OpenTelemetry: TracerProvider with `service.name=poc-agent`, MAF / Microsoft.Extensions.AI activity sources, HttpClient instrumentation, OTLP exporter to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4317`), MAF OpenTelemetry wrapper with sensitive data enabled, and provider disposal on exit; verify spans show in collector `debug` output
-- [ ] 6.5 Add `make agent` (with optional `p="..."`); verify `make agent p="What time is it in Chennai?"` prints an answer
-- [ ] 6.6 Add `src/PocAgent/Dockerfile` (multi-stage, SDK build -> runtime) and an `agent` compose service under profile `agent`, using service-name endpoints, plus `make agent-docker`; verify `make agent-docker p="hello"` prints an answer and that `make up` does not start the agent
+- [x] 6.5 Add `make agent` (with optional `p="..."`); verify `make agent p="What time is it in Chennai?"` prints an answer
+- [x] 6.6 Add `src/PocAgent/Dockerfile` (multi-stage, SDK build -> runtime) and an `agent` compose service under profile `agent`, using service-name endpoints, plus `make agent-docker`; verify `make agent-docker p="hello"` prints an answer and that `make up` does not start the agent
 
 ## 7. End-to-end verification
 
-- [ ] 7.1 From a clean state (`make clean`, `make setup`, fill `.env`, `make up`), run `make agent p="What time is it in Chennai?"` and verify within 60 s that Langfuse shows one trace with an agent root span, a generation carrying model, input, output and token usage, and a nested tool span
+- [x] 7.1 From a clean state (`make clean`, `make setup`, fill `.env`, `make up`), run `make agent p="What time is it in Chennai?"` and verify within 60 s that Langfuse shows one trace with an agent root span, a generation carrying model, input, output and token usage, and a nested tool span
 - [x] 7.2 Inspect whether the agentgateway span joins the agent's trace or forms a separate trace; record the finding (and pinned versions) in the README
 - [x] 7.3 Verify `openspec validate agentgateway-langfuse-poc --strict` passes and `git status` shows no `.env` or secrets staged
 
 ## 8. Documentation
 
-- [ ] 8.1 Write `README.md`: architecture diagram, prerequisites (Docker Desktop, Make, PowerShell 7, .NET 10, Azure OpenAI deployment), quick start, Makefile command table, URLs and ports, troubleshooting (port conflicts, collector auth errors, slow first Langfuse boot, the tip to disable Docker Desktop Kubernetes to save RAM, the note that the kubectl context points to AKS); verify a reader can follow the quick start word for word from a clean clone
+- [x] 8.1 Write `README.md`: architecture diagram, prerequisites (Docker Desktop, Make, PowerShell 7, .NET 10, Azure OpenAI deployment), quick start, Makefile command table, URLs and ports, troubleshooting (port conflicts, collector auth errors, slow first Langfuse boot, the tip to disable Docker Desktop Kubernetes to save RAM, the note that the kubectl context points to AKS); verify a reader can follow the quick start word for word from a clean clone
 
 ## Workflow follow-up
 

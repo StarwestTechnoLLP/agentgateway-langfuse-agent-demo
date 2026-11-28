@@ -40,8 +40,10 @@ Then open http://localhost:3000, log in as `admin@example.com` with the
 `LANGFUSE_INIT_USER_PASSWORD` value from `.env`, open the **agentgateway-poc** project, and
 look under **Tracing**.
 
-`AZURE_OPENAI_RESOURCE_NAME` is the `<name>` part of `https://<name>.openai.azure.com`. Keep
-`AZURE_OPENAI_API_VERSION=v1` unless your resource needs a dated API version.
+`AZURE_OPENAI_RESOURCE_NAME` is **only** the `<name>` part of `https://<name>.openai.azure.com`
+(for example `my-aoai`), **not** the full endpoint URL. The gateway builds the URL itself. Keep
+`AZURE_OPENAI_API_VERSION=v1` unless your resource needs a dated API version. After editing
+`.env` while the stack is running, apply it with `make up`.
 
 ## Make commands
 
@@ -112,6 +114,9 @@ Observations from the POC:
   carry GenAI attributes, so Langfuse's token and cost totals for a trace count the call twice. If
   that matters, filter by observation name in Langfuse, or remove the extra `attributes:` block
   from the gateway's tracing config.
+- **Cost shows blank** for Azure deployments whose model Langfuse has no price for (for example
+  `gpt-5.4-mini`). Token usage is still recorded. Add a model definition under Langfuse **Settings
+  -> Models** to get costs.
 - Langfuse v4 runs in `events_only` mode: the legacy `GET /api/public/traces` API is disabled. Use
   the UI or `GET /api/public/v2/observations?traceId=...`.
 
@@ -138,6 +143,9 @@ Image tags live in `.env.example` (never `latest`):
   first start, because provisioning runs only once. `make clean && make up` re-provisions.
 - **Gateway returns 503 `dns resolution failed`**: `AZURE_OPENAI_RESOURCE_NAME` is wrong (it must
   be the resource name, not the full URL).
+- **Empty answer with `finish_reason: content_filter`**: that is Azure's content filter on your
+  deployment, not the gateway. The PII filter can flag harmless short replies. Rephrase the prompt,
+  or adjust the deployment's content filter in Azure AI Foundry.
 - **Gateway returns 401/404 from Azure**: check `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`.
   After editing `.env`, run `docker compose --env-file .env up -d agentgateway` to apply it.
 - **First `make up` is slow**: Langfuse runs database migrations on first boot. `make up` waits up to 5 minutes.

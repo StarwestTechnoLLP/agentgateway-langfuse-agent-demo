@@ -9,7 +9,7 @@ We want to evaluate agentgateway as the single egress point for LLM traffic, wit
 - Add a Docker Compose stack that runs every infrastructure component locally:
   - **agentgateway**, exposing an OpenAI-compatible endpoint that routes to an Azure OpenAI deployment and holds the Azure credentials.
   - **OpenTelemetry Collector** (contrib distribution), receiving OTLP from the agent and the gateway and exporting traces to Langfuse.
-  - **Langfuse v3** self-hosted (web, worker, Postgres, ClickHouse, Redis, MinIO), with an org, project, user and API keys provisioned automatically on first start.
+  - **Langfuse v4** self-hosted (web, worker, Postgres, ClickHouse, Redis, MinIO), with an org, project, user and API keys provisioned automatically on first start.
 - Add a **.NET (C#) agent built on Microsoft Agent Framework** that calls the LLM only through agentgateway and emits OpenTelemetry traces (GenAI semantic conventions) to the collector. It runs on the host by default and optionally as a container in the stack.
 - Add a **Makefile** for quick lifecycle control: first-time setup, start, stop (keeping state), tear down, full reset, status, logs, health check and running the agent.
 - Add a `.env.example` documenting every required setting (Azure OpenAI endpoint/deployment/key, Langfuse bootstrap keys, pinned image versions). Real secrets live only in an untracked `.env`.
