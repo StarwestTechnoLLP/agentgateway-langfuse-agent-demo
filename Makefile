@@ -9,12 +9,15 @@ COMPOSE := docker compose --env-file .env
 PWSH    := pwsh -NoProfile -ExecutionPolicy Bypass -File
 AGENT   := src/PocAgent
 
-# Pull in .env as make variables (not exported), then export only what the host-side
-# agent needs. The Azure key stays out of the agent's environment.
+# Pull in .env as make variables (NOT exported). Only the `agent` target exports what the
+# host-side agent needs, so the Azure key stays out of its environment and docker/dotnet
+# CLIs elsewhere don't pick up OTEL_* variables and start emitting their own traces.
 -include .env
-export AGW_MODEL
-export AGW_BASE_URL := http://localhost:$(or $(AGW_PORT),8080)/v1
-export OTEL_EXPORTER_OTLP_ENDPOINT := http://localhost:$(or $(OTLP_GRPC_PORT),4317)
+agent: export AGW_MODEL := $(or $(AGW_MODEL),poc-model)
+agent: export AGW_BASE_URL := http://localhost:$(or $(AGW_PORT),8080)/v1
+agent: export OTEL_EXPORTER_OTLP_ENDPOINT := http://localhost:$(or $(OTLP_GRPC_PORT),4317)
+# The .NET CLI also honours OTEL_EXPORTER_OTLP_ENDPOINT; keep its own spans out of Langfuse.
+agent agent-build: export DOTNET_CLI_TELEMETRY_OPTOUT := 1
 
 # Optional prompt for the agent targets: make agent p="your question"
 PROMPT_ARG := $(if $(p),"$(p)",)
