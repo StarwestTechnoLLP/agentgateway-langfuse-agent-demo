@@ -76,12 +76,20 @@ look under **Tracing**.
 | http://localhost:13133 | Collector health |
 | localhost:9090 | MinIO S3 API (Langfuse media uploads) |
 
-Every host port can be changed in `.env`. Postgres, ClickHouse and Redis are not published.
+Every host port can be changed in `.env`. All published ports are bound to `127.0.0.1`, so only
+this machine can reach them. Postgres, ClickHouse and Redis are not published at all.
+
+**LLM Playground**: the admin UI (http://localhost:15000/ui → LLM → Chat Playground) can send
+test requests through the gateway. Choose model `poc-model` and leave the API key empty. The
+gateway config already allows CORS from the admin UI's origin. Don't use the UI's "Apply CORS"
+button: the config is mounted read-only, so UI edits fail by design and the file in git stays the
+source of truth.
 
 ## How it fits together
 
 - **agentgateway** ([config/agentgateway/config.yaml](config/agentgateway/config.yaml)) serves
-  model `AGW_MODEL` (default `poc-model`) and maps it to your Azure deployment. Only the gateway
+  model `poc-model` and maps it to your Azure deployment. To rename it, change the model `name:`
+  in that file **and** `AGW_MODEL` in `.env` (the agent sends `AGW_MODEL`). Only the gateway
   has the Azure key. The agent sends a placeholder key.
 - **Agent** ([src/PocAgent/Program.cs](src/PocAgent/Program.cs)) is a `ChatClientAgent` with one
   tool (`get_current_time`), wrapped with MAF's `UseOpenTelemetry` (sensitive data on, so prompts

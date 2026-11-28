@@ -59,12 +59,11 @@ services:
       AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:?set in .env}
       AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-v1}
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:?set in .env}
-      AGW_MODEL: ${AGW_MODEL:-poc-model}
     volumes:
       - ./config/agentgateway/config.yaml:/config/config.yaml:ro
     ports:
-      - ${AGW_PORT:-8080}:8080
-      - ${AGW_ADMIN_PORT:-15000}:15000
+      - 127.0.0.1:${AGW_PORT:-8080}:8080
+      - 127.0.0.1:${AGW_ADMIN_PORT:-15000}:15000
     depends_on:
       - otel-collector
 
@@ -81,9 +80,9 @@ services:
     volumes:
       - ./config/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - ${OTLP_GRPC_PORT:-4317}:4317
-      - ${OTLP_HTTP_PORT:-4318}:4318
-      - ${OTELCOL_HEALTH_PORT:-13133}:13133
+      - 127.0.0.1:${OTLP_GRPC_PORT:-4317}:4317
+      - 127.0.0.1:${OTLP_HTTP_PORT:-4318}:4318
+      - 127.0.0.1:${OTELCOL_HEALTH_PORT:-13133}:13133
 
   # ---------------------------------------------------------------------------
   # Langfuse
@@ -100,7 +99,7 @@ services:
     restart: unless-stopped
     depends_on: *langfuse-depends-on
     ports:
-      - ${LANGFUSE_PORT:-3000}:3000
+      - 127.0.0.1:${LANGFUSE_PORT:-3000}:3000
     environment:
       <<: *langfuse-env
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?run make setup}
@@ -152,7 +151,7 @@ services:
       MINIO_ROOT_USER: minio
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run make setup}
     ports:
-      - ${MINIO_PORT:-9090}:9000
+      - 127.0.0.1:${MINIO_PORT:-9090}:9000
     volumes:
       - minio_data:/data
     healthcheck:
