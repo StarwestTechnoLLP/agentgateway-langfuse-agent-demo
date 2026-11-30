@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a developer bring the whole POC stack up, pause it, inspect it and reset it with short, memorable `make` commands on a Windows machine running Docker Desktop.
+Lets a developer bring the whole stack up, pause it, inspect it and reset it with short, memorable `make` commands on a Windows machine running Docker Desktop.
 
 ## Requirements
 

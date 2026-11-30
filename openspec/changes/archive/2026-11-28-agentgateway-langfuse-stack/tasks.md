@@ -8,7 +8,7 @@
 
 ## 2. Langfuse stack
 
-- [x] 2.1 Add postgres, clickhouse, redis and minio services to `docker-compose.yml` (project `agw-poc`, named volumes, healthchecks, only MinIO published on `${MINIO_PORT:-9090}`), derived from Langfuse's official compose; verify `docker compose -p agw-poc --env-file .env config` validates
+- [x] 2.1 Add postgres, clickhouse, redis and minio services to `docker-compose.yml` (project `agentgateway-langfuse`, named volumes, healthchecks, only MinIO published on `${MINIO_PORT:-9090}`), derived from Langfuse's official compose; verify `docker compose -p agentgateway-langfuse --env-file .env config` validates
 - [x] 2.2 Add langfuse-worker and langfuse-web services with `depends_on: service_healthy` and the `LANGFUSE_INIT_*` headless-provisioning env vars from `.env`; verify `docker compose up -d --wait langfuse-web` succeeds
 - [x] 2.3 Verify headless provisioning: log in at `http://localhost:3000` with the `.env` admin credentials and confirm the project exists with the configured public key
 
@@ -35,18 +35,18 @@
 
 ## 6. Microsoft Agent Framework agent (.NET)
 
-- [x] 6.1 Create `src/PocAgent` (.NET 10 console) with pinned NuGet packages `Microsoft.Agents.AI`, `Microsoft.Agents.AI.OpenAI`, `OpenTelemetry`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `OpenTelemetry.Instrumentation.Http`; verify `dotnet build` succeeds
+- [x] 6.1 Create `src/DemoAgent` (.NET 10 console) with pinned NuGet packages `Microsoft.Agents.AI`, `Microsoft.Agents.AI.OpenAI`, `OpenTelemetry`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `OpenTelemetry.Instrumentation.Http`; verify `dotnet build` succeeds
 - [x] 6.2 Implement the agent: OpenAI-compatible chat client pointing to `AGW_BASE_URL` (default `http://localhost:8080/v1`) with a placeholder key and model `AGW_MODEL`, agent instructions, and a `get_current_time(city)` function tool; one-shot mode from args, interactive loop otherwise; verify `dotnet run -- "hello"` prints an answer with no Azure variables set
 - [x] 6.3 Handle gateway-unreachable errors: print the endpoint and exit non-zero; verify by running with the gateway stopped
-- [x] 6.4 Add OpenTelemetry: TracerProvider with `service.name=poc-agent`, MAF / Microsoft.Extensions.AI activity sources, HttpClient instrumentation, OTLP exporter to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4317`), MAF OpenTelemetry wrapper with sensitive data enabled, and provider disposal on exit; verify spans show in collector `debug` output
+- [x] 6.4 Add OpenTelemetry: TracerProvider with `service.name=demo-agent`, MAF / Microsoft.Extensions.AI activity sources, HttpClient instrumentation, OTLP exporter to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:4317`), MAF OpenTelemetry wrapper with sensitive data enabled, and provider disposal on exit; verify spans show in collector `debug` output
 - [x] 6.5 Add `make agent` (with optional `p="..."`); verify `make agent p="What time is it in Chennai?"` prints an answer
-- [x] 6.6 Add `src/PocAgent/Dockerfile` (multi-stage, SDK build -> runtime) and an `agent` compose service under profile `agent`, using service-name endpoints, plus `make agent-docker`; verify `make agent-docker p="hello"` prints an answer and that `make up` does not start the agent
+- [x] 6.6 Add `src/DemoAgent/Dockerfile` (multi-stage, SDK build -> runtime) and an `agent` compose service under profile `agent`, using service-name endpoints, plus `make agent-docker`; verify `make agent-docker p="hello"` prints an answer and that `make up` does not start the agent
 
 ## 7. End-to-end verification
 
 - [x] 7.1 From a clean state (`make clean`, `make setup`, fill `.env`, `make up`), run `make agent p="What time is it in Chennai?"` and verify within 60 s that Langfuse shows one trace with an agent root span, a generation carrying model, input, output and token usage, and a nested tool span
 - [x] 7.2 Inspect whether the agentgateway span joins the agent's trace or forms a separate trace; record the finding (and pinned versions) in the README
-- [x] 7.3 Verify `openspec validate agentgateway-langfuse-poc --strict` passes and `git status` shows no `.env` or secrets staged
+- [x] 7.3 Verify `openspec validate agentgateway-langfuse-stack --strict` passes and `git status` shows no `.env` or secrets staged
 
 ## 8. Documentation
 
@@ -54,4 +54,4 @@
 
 ## Workflow follow-up
 
-- Archive the change after the POC is reviewed: `openspec archive agentgateway-langfuse-poc`.
+- Archive the change after the stack is reviewed: `openspec archive agentgateway-langfuse-stack`.

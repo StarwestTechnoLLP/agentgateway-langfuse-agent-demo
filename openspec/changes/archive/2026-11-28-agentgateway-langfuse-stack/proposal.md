@@ -20,7 +20,7 @@ We want to evaluate agentgateway as the single egress point for LLM traffic, wit
 
 - `llm-gateway`: agentgateway routing of OpenAI-compatible chat requests to Azure OpenAI, credential isolation from clients, and gateway trace emission.
 - `trace-pipeline`: collection of OTLP traces from agent and gateway, and their delivery into a Langfuse project.
-- `poc-agent`: the Microsoft Agent Framework agent's behavior: gateway-only LLM access and GenAI trace instrumentation.
+- `demo-agent`: the Microsoft Agent Framework agent's behavior: gateway-only LLM access and GenAI trace instrumentation.
 - `local-stack-lifecycle`: the Docker Compose topology and the Makefile commands that set up, start, stop, inspect and reset the local stack.
 
 ### Modified Capabilities

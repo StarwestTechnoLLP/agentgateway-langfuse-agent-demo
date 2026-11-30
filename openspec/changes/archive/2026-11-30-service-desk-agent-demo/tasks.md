@@ -1,10 +1,10 @@
 # Tasks
 
-## 1. Rename PocAgent to ServiceDeskAgent
+## 1. Rename DemoAgent to ServiceDeskAgent
 
-- [x] 1.1 `git mv src/PocAgent src/ServiceDeskAgent` and rename `PocAgent.csproj` to `ServiceDeskAgent.csproj`; verify `dotnet build src/ServiceDeskAgent` succeeds and `git status` shows renames, not delete+add
-- [x] 1.2 Update the Dockerfile entrypoint to `ServiceDeskAgent.dll`, the Makefile (`AGENT := src/ServiceDeskAgent`), and the compose `agent` service (build context `./src/ServiceDeskAgent`, image `agw-poc/service-desk-agent:local`); verify `docker compose --env-file .env config --quiet` passes and `make agent-build` succeeds
-- [x] 1.3 Change the agent name and `service.name` to `service-desk-agent`, the telemetry source to `ServiceDeskAgent`, and the banner to "Service Desk Agent"; verify that a grep for `(?i)poc-?agent` outside `openspec/` returns no hits
+- [x] 1.1 `git mv src/DemoAgent src/ServiceDeskAgent` and rename `DemoAgent.csproj` to `ServiceDeskAgent.csproj`; verify `dotnet build src/ServiceDeskAgent` succeeds and `git status` shows renames, not delete+add
+- [x] 1.2 Update the Dockerfile entrypoint to `ServiceDeskAgent.dll`, the Makefile (`AGENT := src/ServiceDeskAgent`), and the compose `agent` service (build context `./src/ServiceDeskAgent`, image `agentgateway-langfuse/service-desk-agent:local`); verify `docker compose --env-file .env config --quiet` passes and `make agent-build` succeeds
+- [x] 1.3 Change the agent name and `service.name` to `service-desk-agent`, the telemetry source to `ServiceDeskAgent`, and the banner to "Service Desk Agent"; verify that a grep for `(?i)demo-?agent` outside `openspec/` returns no hits
 
 ## 2. Restructure the C# project
 
@@ -39,4 +39,4 @@
 
 ## Workflow follow-up
 
-- Archive the change after the demo is reviewed: `openspec archive service-desk-agent-demo` (this retires the `poc-agent` main spec and adds `service-desk-agent`).
+- Archive the change after the demo is reviewed: `openspec archive service-desk-agent-demo` (this retires the `demo-agent` main spec and adds `service-desk-agent`).

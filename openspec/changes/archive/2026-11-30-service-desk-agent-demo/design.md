@@ -3,8 +3,8 @@
 ## Context
 
 - See proposal.md for motivation. Requirements are in `specs/service-desk-agent/spec.md`.
-- Today `src/PocAgent/Program.cs` is one 160-line top-level file: env config, TracerProvider, `ChatClient` → `AsAIAgent` → `UseOpenTelemetry`, run loop, error handling, and a `TimeTools` class. Its fluent chains contain inline comments.
-- Stack is unchanged: MAF `Microsoft.Agents.AI(.OpenAI)` 1.28.0, OpenTelemetry .NET 1.21.0, .NET 10. LLM via agentgateway (`poc-model` → Azure deployment `gpt-5.4`, which supports parallel tool calls). During implementation the deployment was switched from `gpt-5.4-mini`, whose guardrail blocks every person's name (see Risks).
+- Today `src/DemoAgent/Program.cs` is one 160-line top-level file: env config, TracerProvider, `ChatClient` → `AsAIAgent` → `UseOpenTelemetry`, run loop, error handling, and a `TimeTools` class. Its fluent chains contain inline comments.
+- Stack is unchanged: MAF `Microsoft.Agents.AI(.OpenAI)` 1.28.0, OpenTelemetry .NET 1.21.0, .NET 10. LLM via agentgateway (`chat-model` → Azure deployment `gpt-5.4`, which supports parallel tool calls). During implementation the deployment was switched from `gpt-5.4-mini`, whose guardrail blocks every person's name (see Risks).
 - APIs verified in the 1.28.0 / MEAI 10.11.0 packages: `ChatClientAgentOptions.AllowConcurrentInvocation`, `ChatOptions.AllowMultipleToolCalls`, `FunctionInvokingChatClient.MaximumIterationsPerRequest`, `ApprovalRequiredAIFunction(AIFunction)`, and `ToolApprovalRequestContent.CreateResponse(bool, string)`. Approval requests surface as `ToolApprovalRequestContent` items in `AgentResponse.Messages[*].Contents`.
 
 ## Goals / Non-Goals
@@ -16,14 +16,14 @@
 
 **Non-Goals:**
 - Real ITSM integration (ServiceNow, Jira). The tool signatures are shaped so a real backend could replace the SQLite database later.
-- Renaming the other POC names (`poc-model`, the Langfuse org and project, the Compose project name).
+- Renaming the other early names (the gateway model alias, the Langfuse org and project, the Compose project name).
 - Streaming output.
 
 ## Decisions
 
 ### D1. Name: `ServiceDeskAgent` / `service-desk-agent`
 - Folder, csproj and root namespace: `ServiceDeskAgent`.
-- Agent name, OpenTelemetry `service.name` and Docker image: `service-desk-agent` (image `agw-poc/service-desk-agent:local`).
+- Agent name, OpenTelemetry `service.name` and Docker image: `service-desk-agent` (image `agentgateway-langfuse/service-desk-agent:local`).
 - Telemetry `ActivitySource`: `ServiceDeskAgent`.
 - Console banner: "Service Desk Agent".
 
@@ -154,9 +154,9 @@ Found during implementation:
 
 | File | Change |
 |---|---|
-| `src/PocAgent/**` | `git mv` to `src/ServiceDeskAgent/`, then restructure (D2) |
+| `src/DemoAgent/**` | `git mv` to `src/ServiceDeskAgent/`, then restructure (D2) |
 | `Makefile` | `AGENT := src/ServiceDeskAgent` |
-| `docker-compose.yml` | `agent` build context `./src/ServiceDeskAgent`, image `agw-poc/service-desk-agent:local` |
+| `docker-compose.yml` | `agent` build context `./src/ServiceDeskAgent`, image `agentgateway-langfuse/service-desk-agent:local` |
 | `README.md` | name, layout, demo prompts, what the traces look like |
 | `.dockerignore` / `Dockerfile` | `ServiceDeskAgent.dll` entrypoint, csproj name |
 
@@ -169,11 +169,11 @@ Found during implementation:
 - [Azure's PII content filter blanks answers that contain names or addresses (seen earlier with "gateway ok")] → Use fictional names and office cities, not street addresses, and keep emails out of model-visible text if the filter triggers. Check during implementation, and adjust the demo data or the deployment's filter if needed. **Outcome:** the `gpt-5.4-mini` deployment's guardrail blocks the Name Protection category on prompt, tool calls and completion, so every name, even a username, was rejected with HTTP 400. The deployment was switched to `gpt-5.4`, whose guardrail only annotates names. Both demo prompts pass there.
 - [The approval prompt blocks automated runs] → Redirected input auto-denies (D7). Verification scripts use piped "y"/"n" through the interactive path.
 - [Concurrent tools writing shared state] → Only `create_ticket` writes, as a single `INSERT ... RETURNING` in SQLite (serialised by SQLite's file lock, 10 s busy timeout). Reads run in parallel on separate connections.
-- [Old `poc-agent` traces stay in Langfuse under the old name] → Acceptable. `make clean` gives a fresh demo instance.
+- [Old `demo-agent` traces stay in Langfuse under the old name] → Acceptable. `make clean` gives a fresh demo instance.
 
 ## Migration Plan
 
-1. `git mv src/PocAgent src/ServiceDeskAgent`, rename the csproj, and update the Makefile, compose and README.
+1. `git mv src/DemoAgent src/ServiceDeskAgent`, rename the csproj, and update the Makefile, compose and README.
 2. Restructure into the D2 files with behaviour unchanged. Verify `make agent` still answers.
 3. Add the tools and data, then the approval flow. Verify both demo prompts.
 

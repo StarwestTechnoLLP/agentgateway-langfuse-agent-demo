@@ -48,7 +48,7 @@ llm:
     # Model name clients request. Written literally (not from the environment) because
     # the admin UI reads this file without expanding variables. Must match AGW_MODEL in .env,
     # which the agent sends. The gateway forwards it to the Azure deployment.
-    - name: poc-model
+    - name: chat-model
       provider: azure
       params:
         model: ${AZURE_OPENAI_DEPLOYMENT}

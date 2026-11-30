@@ -1,10 +1,10 @@
-# agentgateway + OpenTelemetry Collector + Langfuse POC
+# agentgateway + OpenTelemetry Collector + Langfuse
 #
 # Manage with the Makefile (`make help`). All values come from .env (see .env.example).
 # Langfuse services are derived from the official Langfuse v4 docker-compose.yml,
-# trimmed to what this POC needs (no langfuse-ai-gateway: agentgateway fills that role).
+# trimmed to what this stack needs (no langfuse-ai-gateway: agentgateway fills that role).
 
-name: agw-poc
+name: agentgateway-langfuse
 
 x-langfuse-env: &langfuse-env
   NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3000}
@@ -197,10 +197,10 @@ services:
     profiles: ["agent"]
     build:
       context: ./src/ServiceDeskAgent
-    image: agw-poc/service-desk-agent:local
+    image: agentgateway-langfuse/service-desk-agent:local
     environment:
       AGW_BASE_URL: http://agentgateway:8080/v1
-      AGW_MODEL: ${AGW_MODEL:-poc-model}
+      AGW_MODEL: ${AGW_MODEL:-chat-model}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       SERVICEDESK_DB: /app/data/servicedesk.db
     volumes:

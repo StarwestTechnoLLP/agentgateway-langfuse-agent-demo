@@ -5,7 +5,7 @@
 - Greenfield repo; only `openspec/` exists. See proposal.md for motivation.
 - Host: Windows 11, Docker Desktop 29.x (WSL2 backend, 8 CPU / ~16 GB), Compose v5, GNU Make (Chocolatey), PowerShell 7, .NET SDKs 8-11, Git Bash.
 - Docker Desktop's Kubernetes is enabled and runs ArgoCD. The current kubectl context is a **remote AKS cluster**. This design never calls kubectl.
-- Requirements live in `specs/` (llm-gateway, trace-pipeline, poc-agent, local-stack-lifecycle).
+- Requirements live in `specs/` (llm-gateway, trace-pipeline, demo-agent, local-stack-lifecycle).
 
 ## Goals / Non-Goals
 
@@ -23,9 +23,9 @@
 ## Architecture
 
 ```
- HOST (Windows)                         DOCKER COMPOSE project "agw-poc"  (network: agw-poc)
+ HOST (Windows)                         DOCKER COMPOSE project "agentgateway-langfuse"  (network: agentgateway-langfuse)
  +--------------------+                +---------------------------------------------------------+
- | PocAgent (.NET 10) |  :8080  ------>| agentgateway  (:8080 llm, :15000 admin)                 |
+ | DemoAgent (.NET 10)|  :8080  ------>| agentgateway  (:8080 llm, :15000 admin)                 |
  | `make agent`       |                |    | llm model -> provider: azure ----------------------+-----> Azure OpenAI
  |                    |                |    | OTLP gRPC                                          |
  |                    |  :4317  ------>| otel-collector (:4317 grpc, :4318 http, :13133 health) |
@@ -35,7 +35,7 @@
                                        |    |                         |                          |
                                        |    +--> postgres  clickhouse  redis  minio (:9090->9000)|
                                        +---------------------------------------------------------+
- Optional profile "agent": the same PocAgent image running inside the network, using service names.
+ Optional profile "agent": the same DemoAgent image running inside the network, using service names.
 ```
 
 ## Repository layout
@@ -58,8 +58,8 @@
 |   +-- health.ps1          (HTTP checks for make health)
 |   +-- clean.ps1           (confirm, then down -v)
 |   +-- help.ps1            (list targets from `## ` comments)
-+-- src/PocAgent/
-|   +-- PocAgent.csproj
++-- src/DemoAgent/
+|   +-- DemoAgent.csproj
 |   +-- Program.cs
 |   +-- Dockerfile
 |   +-- .dockerignore
@@ -90,14 +90,14 @@ The config mounts read-only at `/config/config.yaml` and uses the **v1.7** schem
 - `config.adminAddr: 0.0.0.0:15000` so the host can reach `/ui`.
 - agentgateway runs `shellexpand` over the **whole file, including comments**, so the file must never contain a dollar-brace placeholder in a comment. That mistake crashed startup once during implementation.
 
-*Alternative:* point the agent directly at Azure OpenAI. Rejected because it defeats the purpose of the POC.
+*Alternative:* point the agent directly at Azure OpenAI. Rejected because it defeats the purpose of the gateway.
 
 ### D6. Agent: .NET 10 console app on Microsoft Agent Framework
 - Packages: `Microsoft.Agents.AI` and `Microsoft.Agents.AI.OpenAI` (and their `OpenAI` client dependency), plus `OpenTelemetry`, `OpenTelemetry.Exporter.OpenTelemetryProtocol`, and `OpenTelemetry.Instrumentation.Http`.
 - The LLM client is an **OpenAI-compatible** chat client with its endpoint set to the gateway (`AGW_BASE_URL`, default `http://localhost:8080/v1`) and a placeholder API key. Azure specifics stay in the gateway. *Alternative:* Azure OpenAI client against the gateway. Rejected because the gateway exposes the OpenAI shape, and using it keeps the agent provider-agnostic.
-- One `ChatClientAgent` with instructions and one function tool (`get_current_time(city)`), so traces show tool spans (spec: poc-agent).
-- Versions: MAF **1.28.0** (GA), OpenTelemetry .NET **1.21.0**. The agent is built with `ChatClient.AsAIAgent(instructions, name, tools)`, then `.AsBuilder().UseOpenTelemetry("PocAgent", a => a.EnableSensitiveData = true).Build()`.
-- Telemetry: `UseOpenTelemetry` auto-wires an `OpenTelemetryChatClient` *below* the function-invoking client. That emits `invoke_agent` → `chat` spans plus `execute_tool` spans, all on the one source name `PocAgent`. The TracerProvider therefore subscribes to `AddSource("PocAgent")` (not separate MAF / Microsoft.Extensions.AI sources), plus HttpClient instrumentation for `traceparent` propagation. Resource is `service.name=poc-agent`, with an OTLP gRPC exporter to `OTEL_EXPORTER_OTLP_ENDPOINT`. A `using` disposes the provider on exit, which flushes spans.
+- One `ChatClientAgent` with instructions and one function tool (`get_current_time(city)`), so traces show tool spans (spec: demo-agent).
+- Versions: MAF **1.28.0** (GA), OpenTelemetry .NET **1.21.0**. The agent is built with `ChatClient.AsAIAgent(instructions, name, tools)`, then `.AsBuilder().UseOpenTelemetry("DemoAgent", a => a.EnableSensitiveData = true).Build()`.
+- Telemetry: `UseOpenTelemetry` auto-wires an `OpenTelemetryChatClient` *below* the function-invoking client. That emits `invoke_agent` → `chat` spans plus `execute_tool` spans, all on the one source name `DemoAgent`. The TracerProvider therefore subscribes to `AddSource("DemoAgent")` (not separate MAF / Microsoft.Extensions.AI sources), plus HttpClient instrumentation for `traceparent` propagation. Resource is `service.name=demo-agent`, with an OTLP gRPC exporter to `OTEL_EXPORTER_OTLP_ENDPOINT`. A `using` disposes the provider on exit, which flushes spans.
 - Error handling: the client uses `ClientRetryPolicy(maxRetries: 1)` so failures surface quickly (the SDK's default backoff took about 20 s). A connection failure prints the gateway URL and exits 1. An HTTP error from the gateway prints its status and exits 1.
 - Config comes from env vars only (`AGW_BASE_URL`, `AGW_MODEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`), with localhost defaults in code. `make agent` sets host values, and the compose `agent` profile sets service-name values.
 - Container: multi-stage Dockerfile pinned to `dotnet/sdk:10.0.404` → `dotnet/runtime:10.0.15`, running as the non-root `app` user.
@@ -115,7 +115,7 @@ The config mounts read-only at `/config/config.yaml` and uses the **v1.7** schem
 Postgres, ClickHouse and Redis are **not** published, which avoids clashes with local installs. All ports are overridable via `.env`.
 
 ### D8. Makefile on Windows: thin targets, logic in PowerShell scripts
-Make recipes call only `docker compose …`, `dotnet …` or `pwsh -NoProfile -File scripts/<x>.ps1`. These run the same whether Make spawns `sh` or `cmd`. Branching logic (env existence, confirmation prompt, HTTP checks, help text) lives in the `.ps1` scripts. `COMPOSE := docker compose --env-file .env`. The project name `agw-poc` comes from `name:` in the compose file. The Makefile `-include`s `.env` as make variables but does **not** export them globally. Only the `agent` target exports `AGW_MODEL`, `AGW_BASE_URL` and `OTEL_EXPORTER_OTLP_ENDPOINT` (target-specific variables), plus `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Two reasons: (a) the Azure key never enters the agent's environment, and (b) the `dotnet` and `docker` CLIs also honour `OTEL_EXPORTER_OTLP_ENDPOINT`. When it was exported globally, they sent their own `dotnet run` / `telemetry-setup` spans into Langfuse. Targets: `help` (default, parsed from `## ` comments), `setup`, `up`, `start`, `stop`, `restart`, `down`, `clean`, `ps`, `logs [s=]`, `health`, `pull`, `agent [p=]`, `agent-docker [p=]`, `urls`. *Alternative:* a pure PowerShell `stack.ps1`. Rejected because the user asked for a Makefile. *Alternative:* bash recipes. Rejected because they're fragile when Make picks `cmd`.
+Make recipes call only `docker compose …`, `dotnet …` or `pwsh -NoProfile -File scripts/<x>.ps1`. These run the same whether Make spawns `sh` or `cmd`. Branching logic (env existence, confirmation prompt, HTTP checks, help text) lives in the `.ps1` scripts. `COMPOSE := docker compose --env-file .env`. The project name `agentgateway-langfuse` comes from `name:` in the compose file. The Makefile `-include`s `.env` as make variables but does **not** export them globally. Only the `agent` target exports `AGW_MODEL`, `AGW_BASE_URL` and `OTEL_EXPORTER_OTLP_ENDPOINT` (target-specific variables), plus `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Two reasons: (a) the Azure key never enters the agent's environment, and (b) the `dotnet` and `docker` CLIs also honour `OTEL_EXPORTER_OTLP_ENDPOINT`. When it was exported globally, they sent their own `dotnet run` / `telemetry-setup` spans into Langfuse. Targets: `help` (default, parsed from `## ` comments), `setup`, `up`, `start`, `stop`, `restart`, `down`, `clean`, `ps`, `logs [s=]`, `health`, `pull`, `agent [p=]`, `agent-docker [p=]`, `urls`. *Alternative:* a pure PowerShell `stack.ps1`. Rejected because the user asked for a Makefile. *Alternative:* bash recipes. Rejected because they're fragile when Make picks `cmd`.
 
 ### D9. Health checks and startup ordering
 Compose `healthcheck`s are defined on postgres, clickhouse, redis, minio and langfuse-web. The langfuse-web check probes `http://$HOSTNAME:3000/api/public/health`, because Next.js binds to the container hostname rather than 127.0.0.1, and the image has no `hostname` binary. The collector image reports health by itself, and its `health_check` extension serves `:13133` for `make health`. agentgateway (distroless) has no compose healthcheck and counts as ready once running. `depends_on: condition: service_healthy` orders Langfuse after its stores, and agentgateway depends on the collector. `make up` runs `scripts/up.ps1`: it requires `.env`, then runs `docker compose up -d --wait --wait-timeout 300` and prints URLs. Measured: about 53 s from empty volumes to all services healthy.
@@ -137,10 +137,10 @@ Chainguard publishes MinIO only under a floating tag, so it is pinned **by diges
 
 - [The span shape from MAF doesn't map to Langfuse generations, so the model, tokens or I/O are missing] → Enable MAF sensitive data. Verify early with the task "first trace" and inspect raw attributes via the collector `debug` exporter. If needed, add a collector `transform` processor to map attributes to the `gen_ai.*` / `langfuse.*` keys Langfuse reads.
 - ~~[Agent and gateway spans land in separate traces]~~ **Resolved:** agentgateway v1.7 continues the incoming `traceparent` (`clientSampling` defaults to true). Agent, HTTP, gateway and upstream Azure spans share one trace. Recorded in the README.
-- [The LLM call is recorded twice as a Langfuse GENERATION: the agent's `chat` span and the gateway's span both carry GenAI attributes] → Token and cost totals per trace double-count. Accepted for the POC and documented in the README. Removing the gateway's extra `attributes:` block, or filtering by observation name, avoids it.
+- [The LLM call is recorded twice as a Langfuse GENERATION: the agent's `chat` span and the gateway's span both carry GenAI attributes] → Token and cost totals per trace double-count. Accepted for now and documented in the README. Removing the gateway's extra `attributes:` block, or filtering by observation name, avoids it.
 - ~~[The agentgateway config schema differs from this design]~~ **Happened:** v1.7 uses `gateways`, `llm.models` and `frontendPolicies.tracing`. D5 now reflects the real schema.
 - [Langfuse v4 removed the legacy trace read APIs] → Scripts and checks use `/api/public/v2/observations`.
-- [RAM pressure: Langfuse (ClickHouse) plus Docker Desktop K8s and ArgoCD on 16 GB] → Document a suggestion to disable Docker Desktop Kubernetes during the POC, and set ClickHouse to a modest memory config. `make stop` frees CPU when idle.
+- [RAM pressure: Langfuse (ClickHouse) plus Docker Desktop K8s and ArgoCD on 16 GB] → Document a suggestion to disable Docker Desktop Kubernetes while the stack runs, and set ClickHouse to a modest memory config. `make stop` frees CPU when idle.
 - [Port collisions with existing local services] → All host ports are overridable in `.env`, and `make up` failure output shows the conflicting port.
 - [The Azure OpenAI key leaks via a git commit] → `.env` is in `.gitignore` from the first commit, and `.env.example` holds placeholders only.
 - [kubectl accidentally targets production AKS] → Out of scope for this stack, and nothing in it calls kubectl. The README notes the current context.

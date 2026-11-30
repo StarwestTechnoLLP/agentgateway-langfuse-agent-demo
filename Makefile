@@ -1,4 +1,4 @@
-# agentgateway + OpenTelemetry Collector + Langfuse POC
+# agentgateway + OpenTelemetry Collector + Langfuse
 #
 # Runs on Windows (GNU Make + PowerShell 7 + Docker Desktop) and on Linux/macOS with pwsh.
 # Recipes only call docker / dotnet / pwsh so they behave the same under sh or cmd.
@@ -13,7 +13,7 @@ AGENT   := src/ServiceDeskAgent
 # host-side agent needs, so the Azure key stays out of its environment and docker/dotnet
 # CLIs elsewhere don't pick up OTEL_* variables and start emitting their own traces.
 -include .env
-agent: export AGW_MODEL := $(or $(AGW_MODEL),poc-model)
+agent: export AGW_MODEL := $(or $(AGW_MODEL),chat-model)
 agent: export AGW_BASE_URL := http://localhost:$(or $(AGW_PORT),8080)/v1
 agent: export OTEL_EXPORTER_OTLP_ENDPOINT := http://localhost:$(or $(OTLP_GRPC_PORT),4317)
 # The .NET CLI also honours OTEL_EXPORTER_OTLP_ENDPOINT; keep its own spans out of Langfuse.

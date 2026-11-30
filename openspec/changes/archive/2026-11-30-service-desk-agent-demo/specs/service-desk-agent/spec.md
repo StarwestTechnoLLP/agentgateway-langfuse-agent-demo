@@ -18,7 +18,7 @@ The agent SHALL accept a user request as a command-line argument, or interactive
 - **THEN** it reads requests from the console in a loop, keeping conversation context, until the user enters an empty line or `exit`
 
 ### Requirement: Agent identity
-The agent SHALL identify itself as `service-desk-agent` in traces (service name and agent name) and as "Service Desk Agent" in its console banner. The name `poc-agent` SHALL NOT appear in agent output or telemetry.
+The agent SHALL identify itself as `service-desk-agent` in traces (service name and agent name) and as "Service Desk Agent" in its console banner. The name `demo-agent` SHALL NOT appear in agent output or telemetry.
 
 #### Scenario: Trace identity
 - **WHEN** a run's trace is opened in Langfuse
