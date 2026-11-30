@@ -7,7 +7,7 @@
 
 COMPOSE := docker compose --env-file .env
 PWSH    := pwsh -NoProfile -ExecutionPolicy Bypass -File
-AGENT   := src/PocAgent
+AGENT   := src/ServiceDeskAgent
 
 # Pull in .env as make variables (NOT exported). Only the `agent` target exports what the
 # host-side agent needs, so the Azure key stays out of its environment and docker/dotnet

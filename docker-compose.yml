@@ -196,8 +196,8 @@ services:
   agent:
     profiles: ["agent"]
     build:
-      context: ./src/PocAgent
-    image: agw-poc/poc-agent:local
+      context: ./src/ServiceDeskAgent
+    image: agw-poc/service-desk-agent:local
     environment:
       AGW_BASE_URL: http://agentgateway:8080/v1
       AGW_MODEL: ${AGW_MODEL:-poc-model}

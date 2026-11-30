@@ -8,9 +8,9 @@ controlled with `make`.
 ```
  HOST (Windows)                         DOCKER COMPOSE project "agw-poc"
  +--------------------+                +---------------------------------------------------------+
- | PocAgent (.NET 10) |  :8080  ------>| agentgateway  (:8080 LLM, :15000 admin UI)              |
- | `make agent`       |                |    | azure provider ------------------------------------+-----> Azure OpenAI
- |                    |                |    | OTLP gRPC                                          |
+ | Service Desk Agent |  :8080  ------>| agentgateway  (:8080 LLM, :15000 admin UI)              |
+ | (.NET 10)          |                |    | azure provider ------------------------------------+-----> Azure OpenAI
+ | `make agent`       |                |    | OTLP gRPC                                          |
  |                    |  :4317  ------>| otel-collector (:4317 gRPC, :4318 HTTP, :13133 health) |
  +--------------------+                |    | otlphttp + basicauth                               |
  Browser --- :3000 ------------------->|    v                                                    |
@@ -33,10 +33,11 @@ controlled with `make`.
 make setup        # creates .env with generated secrets (never overwrites an existing .env)
 notepad .env      # fill in AZURE_OPENAI_RESOURCE_NAME, AZURE_OPENAI_DEPLOYMENT, AZURE_OPENAI_API_KEY
 make up           # starts everything and waits until healthy (first start takes about 1 minute)
-make agent p="What time is it in Chennai?"
+make agent p="Rahul from the Pune office can't connect to VPN."
 ```
 
 Then open Langfuse, log in, open the **agentgateway-poc** project, and look under **Tracing**.
+See [The service desk demo](#the-service-desk-demo) for the scripted prompts.
 
 ## Logins
 
@@ -108,9 +109,10 @@ source of truth.
   model `poc-model` and maps it to your Azure deployment. To rename it, change the model `name:`
   in that file **and** `AGW_MODEL` in `.env` (the agent sends `AGW_MODEL`). Only the gateway
   has the Azure key. The agent sends a placeholder key.
-- **Agent** ([src/PocAgent/Program.cs](src/PocAgent/Program.cs)) is a `ChatClientAgent` with one
-  tool (`get_current_time`), wrapped with MAF's `UseOpenTelemetry` (sensitive data on, so prompts
-  and completions are recorded). HttpClient instrumentation propagates `traceparent` to the gateway.
+- **Agent** ([src/ServiceDeskAgent/ServiceDeskAgentFactory.cs](src/ServiceDeskAgent/ServiceDeskAgentFactory.cs))
+  is a `ChatClientAgent` named `service-desk-agent` with seven tools, wrapped with MAF's
+  `UseOpenTelemetry` (sensitive data on, so prompts and completions are recorded). HttpClient
+  instrumentation propagates `traceparent` to the gateway. See [The service desk demo](#the-service-desk-demo).
 - **Collector** ([config/otel-collector/config.yaml](config/otel-collector/config.yaml)) receives
   OTLP and exports to Langfuse over OTLP/HTTP, authenticated with the `basicauth` extension and
   the project keys from `.env`. The `debug` exporter prints span summaries in `make logs s=otel-collector`.
@@ -190,6 +192,6 @@ docker-compose.yml            the whole stack (+ optional "agent" profile)
 config/agentgateway/          gateway config (Azure OpenAI provider + tracing)
 config/otel-collector/        collector config (OTLP in, Langfuse out)
 scripts/                      setup / up / urls / health / clean / help (PowerShell 7)
-src/PocAgent/                 the Microsoft Agent Framework agent + Dockerfile
-openspec/                     the OpenSpec change that specifies this POC
+src/ServiceDeskAgent/         the Microsoft Agent Framework agent + Dockerfile
+openspec/                     the OpenSpec specs and changes for this POC
 ```
