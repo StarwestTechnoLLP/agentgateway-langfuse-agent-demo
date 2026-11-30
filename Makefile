@@ -22,7 +22,7 @@ agent agent-build: export DOTNET_CLI_TELEMETRY_OPTOUT := 1
 # Optional prompt for the agent targets: make agent p="your question"
 PROMPT_ARG := $(if $(p),"$(p)",)
 
-.PHONY: help setup up start stop restart down clean ps logs health pull urls agent agent-build agent-docker
+.PHONY: help setup up start stop restart down clean ps logs health pull urls agent agent-build agent-docker db-reset
 
 help: ## Show this list of targets (default)
 	@$(PWSH) scripts/help.ps1
@@ -71,3 +71,6 @@ agent-build: ## Build the agent on the host
 
 agent-docker: ## Run the agent as a container in the stack; optional p="prompt"
 	$(COMPOSE) --profile agent run --rm --build agent $(PROMPT_ARG)
+
+db-reset: ## Delete the service desk SQLite database; the next agent run re-creates it from the seed
+	pwsh -NoProfile -Command "Remove-Item -Force -ErrorAction SilentlyContinue data/servicedesk.db, data/servicedesk.db-journal; 'data/servicedesk.db removed'"

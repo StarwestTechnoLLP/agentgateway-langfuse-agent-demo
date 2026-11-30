@@ -22,7 +22,7 @@ The agent SHALL identify itself as `service-desk-agent` in traces (service name 
 
 #### Scenario: Trace identity
 - **WHEN** a run's trace is opened in Langfuse
-- **THEN** the root span is the agent invocation named for `service-desk-agent`, with service name `service-desk-agent`
+- **THEN** the root span is the request span named for `service-desk-agent`, it contains the agent invocation span(s) named for `service-desk-agent`, and the service name is `service-desk-agent`
 
 ### Requirement: LLM access only via the gateway
 The agent SHALL send all LLM requests to the configured gateway endpoint and SHALL NOT require or read Azure OpenAI credentials.
@@ -42,12 +42,20 @@ The agent SHALL expose these tools to the model: `find_employee`, `get_device`, 
 - **WHEN** a request needs employee, device, service, ticket, knowledge base or time information
 - **THEN** the agent can call the matching tool and use its result
 
-### Requirement: Deterministic demo data
-The tools SHALL read and write deterministic in-process demo data, so that the documented demo prompts follow the same tool paths on every run without external services. Created tickets SHALL last only for the lifetime of the process.
+### Requirement: Seeded service desk database
+The tools SHALL read and write a local SQLite database file. On first run the agent SHALL create it from a versioned schema and seed script, so the documented demo prompts start from the same data without external services. The tools SHALL NOT use simulated data or artificial delays. Created tickets SHALL persist across runs until the database is reset.
 
-#### Scenario: Repeatable demo
-- **WHEN** a documented demo prompt is run twice in fresh processes
-- **THEN** both runs see the same employees, devices, service statuses and knowledge base articles
+#### Scenario: First run creates and seeds the database
+- **WHEN** the agent starts and no database file exists
+- **THEN** it creates the file with the documented employees, devices, services, incidents, knowledge base articles and seed ticket
+
+#### Scenario: Tickets persist across runs
+- **WHEN** a ticket is created and the agent is started again, on the host or in the container
+- **THEN** `get_open_tickets` returns that ticket, and the agent references it instead of creating a duplicate
+
+#### Scenario: Reset to seed
+- **WHEN** `make db-reset` is run
+- **THEN** the next agent run starts from the seed data again, and the next ticket id is `SD-1043`
 
 ### Requirement: Ambiguous and unknown lookups
 `find_employee` SHALL return every employee matching a partial name. A lookup with no match SHALL return an explicit not-found result rather than an error. The agent SHALL resolve ambiguity from context in the request, or ask the user.
@@ -112,11 +120,15 @@ When proposing a ticket, the agent SHALL set priority P2 if the request states a
 - **THEN** the answer is read from the same input as the requests, and end of input counts as denied
 
 ### Requirement: Agent emits GenAI traces
-The agent SHALL export OpenTelemetry traces over OTLP to a configurable collector endpoint, following the GenAI semantic conventions and including prompt and completion content. Each request SHALL produce one trace with child spans for every LLM call and every tool execution.
+The agent SHALL export OpenTelemetry traces over OTLP to a configurable collector endpoint, following the GenAI semantic conventions and including prompt and completion content. Each request SHALL produce one trace, including any approval round-trip, with child spans for every agent run, LLM call and tool execution.
 
 #### Scenario: Multi-tool trace
 - **WHEN** the agent handles the documented Outlook demo prompt
-- **THEN** a single trace contains the agent root span, multiple LLM generation spans, and one tool span per tool call, including `find_employee`, `get_device` and `search_knowledge_base`
+- **THEN** a single trace contains the request root span, the agent invocation span, multiple LLM generation spans, and one tool span per tool call, including `find_employee`, `get_device` and `search_knowledge_base`
+
+#### Scenario: Approval stays in the same trace
+- **WHEN** a ticket approval is answered and the agent continues
+- **THEN** the follow-up agent run and the `create_ticket` span appear in the same trace as the original request
 
 #### Scenario: Traces flushed on exit
 - **WHEN** the agent exits normally after a one-shot request

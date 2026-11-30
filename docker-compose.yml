@@ -202,6 +202,9 @@ services:
       AGW_BASE_URL: http://agentgateway:8080/v1
       AGW_MODEL: ${AGW_MODEL:-poc-model}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      SERVICEDESK_DB: /app/data/servicedesk.db
+    volumes:
+      - ./data:/app/data
     depends_on:
       - agentgateway
       - otel-collector

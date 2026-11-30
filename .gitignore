@@ -1,6 +1,9 @@
 # Local secrets - never commit
 .env
 
+# Service desk SQLite database (created and seeded on first agent run; reset with `make db-reset`)
+/data/
+
 # .NET build output
 bin/
 obj/

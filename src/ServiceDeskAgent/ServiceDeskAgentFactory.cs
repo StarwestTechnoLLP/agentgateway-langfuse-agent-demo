@@ -38,6 +38,8 @@ public static class ServiceDeskAgentFactory
         6. Before creating a ticket, call get_current_time for the employee's office. Use priority P2 if the
            request mentions a deadline within two hours, otherwise P3.
         7. If the employee already has an open ticket for the same issue, reference it instead of creating a duplicate.
+           Otherwise, when there is no outage, call create_ticket in the same request. Do not ask the user whether to
+           raise it: the system shows the proposed ticket to the operator for approval automatically.
         8. Always cite the relevant knowledge base article id and its first steps.
         9. If ticket creation is not approved, say clearly that no ticket was raised.
         Answer concisely: findings, recommended steps, and the ticket or incident id.

@@ -4,7 +4,7 @@
 
 - See proposal.md for motivation. Requirements are in `specs/service-desk-agent/spec.md`.
 - Today `src/PocAgent/Program.cs` is one 160-line top-level file: env config, TracerProvider, `ChatClient` → `AsAIAgent` → `UseOpenTelemetry`, run loop, error handling, and a `TimeTools` class. Its fluent chains contain inline comments.
-- Stack is unchanged: MAF `Microsoft.Agents.AI(.OpenAI)` 1.28.0, OpenTelemetry .NET 1.21.0, .NET 10. LLM via agentgateway (`poc-model` → Azure `gpt-5.4-mini`, which supports parallel tool calls).
+- Stack is unchanged: MAF `Microsoft.Agents.AI(.OpenAI)` 1.28.0, OpenTelemetry .NET 1.21.0, .NET 10. LLM via agentgateway (`poc-model` → Azure deployment `gpt-5.4`, which supports parallel tool calls). During implementation the deployment was switched from `gpt-5.4-mini`, whose guardrail blocks every person's name (see Risks).
 - APIs verified in the 1.28.0 / MEAI 10.11.0 packages: `ChatClientAgentOptions.AllowConcurrentInvocation`, `ChatOptions.AllowMultipleToolCalls`, `FunctionInvokingChatClient.MaximumIterationsPerRequest`, `ApprovalRequiredAIFunction(AIFunction)`, and `ToolApprovalRequestContent.CreateResponse(bool, string)`. Approval requests surface as `ToolApprovalRequestContent` items in `AgentResponse.Messages[*].Contents`.
 
 ## Goals / Non-Goals
@@ -12,11 +12,10 @@
 **Goals:**
 - Code that reads well on a projector: the agent definition fits on one screen, and each tool area is its own short file.
 - Two scripted prompts that produce visibly different Langfuse trace shapes.
-- No new infrastructure, keys or external APIs.
+- No new infrastructure, keys or external APIs. The only new dependency is a local SQLite file.
 
 **Non-Goals:**
-- Real ITSM integration (ServiceNow, Jira). The tool signatures are shaped so a real backend could replace the mock data later.
-- Persisting tickets across runs.
+- Real ITSM integration (ServiceNow, Jira). The tool signatures are shaped so a real backend could replace the SQLite database later.
 - Renaming the other POC names (`poc-model`, the Langfuse org and project, the Compose project name).
 - Streaming output.
 
@@ -35,9 +34,9 @@ The agent is named for the scenario, so the Langfuse trace (`invoke_agent servic
 ```
 src/ServiceDeskAgent/
   ServiceDeskAgent.csproj
-  Program.cs                 settings -> telemetry -> agent -> console session (about 30 lines)
+  Program.cs                 settings -> database -> telemetry -> agent -> console session
   ServiceDeskAgentFactory.cs THE demo file: builds the AIAgent (fluent chain, no inline comments)
-  AgentSettings.cs           record: GatewayUrl, Model, OtlpEndpoint; FromEnvironment()
+  AgentSettings.cs           record: GatewayUrl, Model, OtlpEndpoint, DatabasePath; FromEnvironment()
   Telemetry.cs               CreateTracerProvider(settings)
   ConsoleSession.cs          one-shot / interactive loop, approval prompt, error reporting
   Tools/
@@ -47,9 +46,20 @@ src/ServiceDeskAgent/
     KnowledgeBaseTools.cs      search_knowledge_base
     TimeTools.cs               get_current_time
   Data/
-    DemoData.cs                seeded employees, devices, services, incidents, KB, tickets
+    schema.sql                 tables + FTS5 knowledge base (embedded resource)
+    seed.sql                   employees, devices, services, incidents, KB articles, seed ticket
+    ServiceDeskDatabase.cs     create-and-seed on first run; QueryAsync / ScalarAsync helpers
+    Records.cs                 Employee, Device, Ticket
   Dockerfile, .dockerignore
+data/servicedesk.db          the database file (git-ignored; SERVICEDESK_DB overrides; make db-reset deletes it)
 ```
+
+**Data store: SQLite** (decided during implementation, replacing in-process records). The user asked for a real working backend with no simulation. SQLite, via `Microsoft.Data.Sqlite`, needs no extra service and lives in the project folder:
+- The schema and seed are versioned SQL, embedded in the assembly, and applied in one transaction when the `employees` table is missing.
+- Tickets use `INTEGER PRIMARY KEY AUTOINCREMENT`. The seed sets the sequence to 1042, so the first new ticket is `SD-1043`. Inserts use `RETURNING`.
+- Knowledge base search is FTS5 with the porter tokenizer, ranked by BM25.
+- The host and the container share one file: `./data` is mounted at `/app/data`. The default rollback journal is used instead of WAL, because WAL is unreliable on Docker Desktop bind mounts.
+- Queries run through `Task.Run`. Microsoft.Data.Sqlite's async methods do blocking I/O, so this is what lets concurrent tool calls run in parallel.
 
 Rationale: the audience opens `ServiceDeskAgentFactory.cs` and one tool file, and sees everything that matters. Plumbing (settings, telemetry, console) stays out of view.
 
@@ -96,7 +106,7 @@ public static class ServiceDeskAgentFactory
 - Each tool returns small `record` types (for example `EmployeeMatch(Id, Name, Office, DeviceId, Email)`), which MEAI serialises to JSON for the model. Not-found cases return an empty list or an explicit `Found=false` result, never an exception, so the model can recover (spec: ambiguous and unknown lookups).
 - `create_ticket(employeeId, summary, priority, knowledgeBaseArticleId?)` returns a `Ticket(Id, Status, ...)`. IDs come from an incrementing counter starting at `SD-1043`. The counter is thread-safe, because tools can run concurrently.
 
-### D5. Demo data, chosen so the two prompts branch
+### D5. Seed data, chosen so the two prompts branch
 
 | Kind | Records (deterministic) |
 |---|---|
@@ -134,7 +144,11 @@ The instructions live as a `const string` in the factory. Policy lives in the pr
 A session is always used, in one-shot mode too, so the approval round-trip keeps context. A denied approval makes the model answer that no ticket was raised (spec). The approval is visible in the Langfuse trace as a second LLM turn.
 
 ### D8. Telemetry unchanged in substance
-Same TracerProvider wiring, moved to `Telemetry.cs`, with `service.name=service-desk-agent` and source `ServiceDeskAgent`. MAF already emits `execute_tool <name>` spans per tool call. Concurrent tools appear as overlapping sibling spans.
+Same TracerProvider wiring, moved to `Telemetry.cs`, with `service.name=service-desk-agent` and source `ServiceDeskAgent`. MAF already emits a tool span per tool call (Langfuse shows it as a TOOL observation named after the tool). Concurrent tools appear as overlapping sibling spans.
+
+Found during implementation:
+- **One trace per request.** The approval follow-up is a second `RunAsync`, which would otherwise start a second trace. `ConsoleSession` wraps each request in a `handle_request service-desk-agent` span from the `ServiceDeskAgent` source, with the request and final answer as `langfuse.observation.input`/`output`. Both agent runs and the `create_ticket` span nest under it.
+- **Parallel execution, observed.** The model requests 4–5 lookups in one turn. With the SQLite-backed tools they start within about 2 ms of each other and overlap, each taking 1–7 ms. A simulated delay was tried earlier and removed at the user's request: the demo contains no simulation.
 
 ### D9. Rename blast radius
 
@@ -152,9 +166,9 @@ Same TracerProvider wiring, moved to `Telemetry.cs`, with `service.name=service-
 
 - [The model calls tools sequentially even when it could parallelise, so the "fan-out" moment is weak] → `AllowMultipleToolCalls` plus an instruction to batch independent lookups. If a run still serialises, the trace still shows chaining and branching. The spec requires that concurrency is *possible and executed when requested*, not that the model always chooses it.
 - [Non-deterministic LLM paths make the live demo vary] → Deterministic data and explicit policy narrow the paths. Rehearse both prompts. The outcome-level spec scenarios (outage → no ticket, P2) are what we verify.
-- [Azure's PII content filter blanks answers that contain names or addresses (seen earlier with "gateway ok")] → Use fictional names and office cities, not street addresses, and keep emails out of model-visible text if the filter triggers. Check during implementation, and adjust the demo data or the deployment's filter if needed.
+- [Azure's PII content filter blanks answers that contain names or addresses (seen earlier with "gateway ok")] → Use fictional names and office cities, not street addresses, and keep emails out of model-visible text if the filter triggers. Check during implementation, and adjust the demo data or the deployment's filter if needed. **Outcome:** the `gpt-5.4-mini` deployment's guardrail (`Guardrails895`) blocks the Name Protection category on prompt, tool calls and completion, so every name, even a username, was rejected with HTTP 400. The deployment was switched to `gpt-5.4`, whose guardrail only annotates names. Both demo prompts pass there.
 - [The approval prompt blocks automated runs] → Redirected input auto-denies (D7). Verification scripts use piped "y"/"n" through the interactive path.
-- [Concurrent tools writing shared state] → Only `create_ticket` writes. It uses a lock or `Interlocked` for the counter and a concurrent collection.
+- [Concurrent tools writing shared state] → Only `create_ticket` writes, as a single `INSERT ... RETURNING` in SQLite (serialised by SQLite's file lock, 10 s busy timeout). Reads run in parallel on separate connections.
 - [Old `poc-agent` traces stay in Langfuse under the old name] → Acceptable. `make clean` gives a fresh demo instance.
 
 ## Migration Plan
@@ -163,4 +177,4 @@ Same TracerProvider wiring, moved to `Telemetry.cs`, with `service.name=service-
 2. Restructure into the D2 files with behaviour unchanged. Verify `make agent` still answers.
 3. Add the tools and data, then the approval flow. Verify both demo prompts.
 
-Rollback: revert the commit. There's no data migration. Optionally run `make clean` before the demo for an uncluttered Langfuse.
+Rollback: revert the commit and delete `data/`. There's no data migration. Optionally run `make clean` before the demo for an uncluttered Langfuse.

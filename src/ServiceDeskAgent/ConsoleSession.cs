@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.Diagnostics;
 using System.Net.Sockets;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -18,6 +19,8 @@ namespace ServiceDeskAgent;
 /// </summary>
 public sealed class ConsoleSession(AIAgent agent, AgentSettings settings)
 {
+    private static readonly ActivitySource RequestSource = new(ServiceDeskAgentFactory.TelemetrySource);
+
     public async Task<int> RunAsync(string[] args)
     {
         try
@@ -55,19 +58,28 @@ public sealed class ConsoleSession(AIAgent agent, AgentSettings settings)
         }
     }
 
+    /// <summary>
+    /// One parent span per request keeps the agent run and its approval follow-up in a single trace.
+    /// </summary>
     private async Task HandleAsync(string request, AgentSession session, bool interactive)
     {
+        using var activity = RequestSource.StartActivity($"handle_request {ServiceDeskAgentFactory.Name}");
+        activity?.SetTag("langfuse.observation.input", request);
+
         var response = await agent.RunAsync(request, session);
 
         while (PendingApprovals(response) is { Count: > 0 } approvals)
         {
-            var decisions = approvals
-                .Select(approval => Decide(approval, interactive))
-                .ToList<AIContent>();
+            var decisions = new List<AIContent>();
+            foreach (var approval in approvals)
+            {
+                decisions.Add(await DecideAsync(approval, interactive));
+            }
 
             response = await agent.RunAsync(new ChatMessage(ChatRole.User, decisions), session);
         }
 
+        activity?.SetTag("langfuse.observation.output", response.Text);
         Console.WriteLine(response.Text);
     }
 
@@ -77,9 +89,9 @@ public sealed class ConsoleSession(AIAgent agent, AgentSettings settings)
             .OfType<ToolApprovalRequestContent>()
             .ToList();
 
-    private static ToolApprovalResponseContent Decide(ToolApprovalRequestContent approval, bool interactive)
+    private static async Task<ToolApprovalResponseContent> DecideAsync(ToolApprovalRequestContent approval, bool interactive)
     {
-        Console.Write($"Approve {Describe(approval.ToolCall)}? [y/N] ");
+        Console.Write($"Approve {await DescribeAsync(approval.ToolCall)}? [y/N] ");
 
         if (!interactive && Console.IsInputRedirected)
         {
@@ -97,7 +109,7 @@ public sealed class ConsoleSession(AIAgent agent, AgentSettings settings)
         return approval.CreateResponse(approved, approved ? "Approved by the operator." : "Denied by the operator.");
     }
 
-    private static string Describe(ToolCallContent toolCall)
+    private static async Task<string> DescribeAsync(ToolCallContent toolCall)
     {
         if (toolCall is not FunctionCallContent call)
         {
@@ -108,8 +120,10 @@ public sealed class ConsoleSession(AIAgent agent, AgentSettings settings)
         string Arg(string name) => arguments.TryGetValue(name, out var value) ? value?.ToString() ?? "" : "";
 
         var employeeId = Arg("employeeId");
-        var employee = DemoData.Employees.FirstOrDefault(e => e.Id.Equals(employeeId, StringComparison.OrdinalIgnoreCase));
-        var who = employee is null ? employeeId : $"{employee.Name} ({employee.Id})";
+        var employeeName = await ServiceDeskDatabase.ScalarAsync(
+            "SELECT name FROM employees WHERE id = $id COLLATE NOCASE",
+            ("$id", employeeId));
+        var who = employeeName is string name ? $"{name} ({employeeId})" : employeeId;
         var article = Arg("knowledgeBaseArticleId") is { Length: > 0 } kb ? $", {kb}" : "";
 
         return $"{call.Name} for {who}: \"{Arg("summary")}\" {Arg("priority")}{article}";

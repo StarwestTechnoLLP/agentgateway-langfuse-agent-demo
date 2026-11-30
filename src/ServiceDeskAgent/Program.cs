@@ -1,6 +1,9 @@
 ﻿using ServiceDeskAgent;
+using ServiceDeskAgent.Data;
 
 var settings = AgentSettings.FromEnvironment();
+
+ServiceDeskDatabase.Initialize(settings.DatabasePath);
 
 using var tracerProvider = Telemetry.CreateTracerProvider(settings);
 

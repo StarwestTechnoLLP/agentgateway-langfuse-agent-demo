@@ -82,6 +82,7 @@ to re-create everything (this deletes all traces).
 | `make urls` | Print the URLs and the Langfuse login |
 | `make agent [p="..."]` | Run the agent on the host (interactive without `p`) |
 | `make agent-docker [p="..."]` | Build and run the agent as a container inside the stack |
+| `make db-reset` | Delete the service desk SQLite database. The next agent run re-creates it from the seed. |
 
 ## URLs and ports
 
@@ -110,7 +111,7 @@ source of truth.
   in that file **and** `AGW_MODEL` in `.env` (the agent sends `AGW_MODEL`). Only the gateway
   has the Azure key. The agent sends a placeholder key.
 - **Agent** ([src/ServiceDeskAgent/ServiceDeskAgentFactory.cs](src/ServiceDeskAgent/ServiceDeskAgentFactory.cs))
-  is a `ChatClientAgent` named `service-desk-agent` with seven tools, wrapped with MAF's
+  is a `ChatClientAgent` named `service-desk-agent` with seven SQLite-backed tools, wrapped with MAF's
   `UseOpenTelemetry` (sensitive data on, so prompts and completions are recorded). HttpClient
   instrumentation propagates `traceparent` to the gateway. See [The service desk demo](#the-service-desk-demo).
 - **Collector** ([config/otel-collector/config.yaml](config/otel-collector/config.yaml)) receives
@@ -119,18 +120,120 @@ source of truth.
 - **Langfuse v4** creates its org, project, API keys and admin user from `LANGFUSE_INIT_*` on first
   start, so there are no manual UI steps, even after `make clean`.
 
+## The service desk demo
+
+The agent is an IT service desk triage agent. The model decides which tools to call, chains
+their results, requests independent lookups together, branches on what it finds, and asks a human
+before it writes anything. The tools query a real **SQLite database** in the project folder, with
+no simulated data and no artificial delays.
+
+### Code layout
+
+```
+src/ServiceDeskAgent/
+  ServiceDeskAgentFactory.cs   the agent: ChatClient -> AsAIAgent(options) -> UseOpenTelemetry -> Build
+  Tools/                       one file per tool area (the functions the model can call)
+    EmployeeDirectoryTools.cs  find_employee, get_device
+    ServiceStatusTools.cs      check_service_status
+    TicketingTools.cs          get_open_tickets, create_ticket (needs approval)
+    KnowledgeBaseTools.cs      search_knowledge_base (SQLite FTS5 full-text search)
+    TimeTools.cs               get_current_time
+  Data/
+    schema.sql, seed.sql       the database schema and its seed data
+    ServiceDeskDatabase.cs     creates and seeds the database on first run; query helpers
+    Records.cs                 Employee, Device, Ticket
+  ConsoleSession.cs            one-shot / interactive loop, approval prompt, error reporting
+  AgentSettings.cs, Telemetry.cs, Program.cs   configuration and wiring
+data/servicedesk.db            the database file (git-ignored; created on first run)
+```
+
+The triage policy is the `Instructions` constant in `ServiceDeskAgentFactory.cs`: look up the
+employee, check service status first, never open a ticket during a known outage, P2 if a
+deadline is within two hours (otherwise P3), cite the KB article, and don't duplicate open tickets.
+
+Convention: no comments inside fluent call chains. Explanations go in `///` XML docs above the
+member, or in this README.
+
+### Seed data
+
+| Kind | Records |
+|---|---|
+| Employees | Priya Sharma (Chennai, LT-2291), Rahul Mehta (Pune, LT-3307), Rahul Verma (Bengaluru, LT-1180), Anita Rao (Chennai, LT-2040) |
+| Devices | LT-2291 is 60 days behind on Office updates and patches; the others are current |
+| Services | Outlook and Teams operational everywhere. VPN **outage in Pune**: INC-4471, resolution within 30 minutes |
+| Knowledge base | KB-112 Outlook crashes on start, KB-205 VPN connection fails, KB-310 Teams audio not working |
+| Tickets | SD-1031 (Anita, printer). New tickets start at SD-1043 and **persist across runs** |
+
+Run `make db-reset` before a demo to start from the seed again. Browse the data with any SQLite
+tool, for example `sqlite3 data/servicedesk.db "select * from tickets"`.
+
+### Demo prompt 1: investigate and raise a ticket (with approval)
+
+```powershell
+make agent
+> Priya Sharma says Outlook keeps crashing on her laptop and she has a client call in an hour. Please help.
+Approve create_ticket for Priya Sharma (E-1001): "Outlook keeps crashing on laptop; client call in 1 hour" P2, KB-112? [y/N] y
+...
+Ticket: SD-1043 created with priority P2 due to the client call in 1 hour.
+```
+
+Typical tool path: `find_employee` -> [`check_service_status`, `get_device`, `get_open_tickets`,
+`search_knowledge_base`, `get_current_time`] requested together and run concurrently ->
+approval -> `create_ticket`. Answer `n` and the agent says no ticket was raised. Run the same
+prompt again and the agent finds the open SD-1043 and doesn't raise a duplicate.
+
+### Demo prompt 2: known outage, no ticket
+
+```powershell
+make agent p="Rahul from the Pune office can't connect to VPN."
+```
+
+`find_employee("Rahul")` returns **two** Rahuls, and the agent picks the Pune one from the
+request. `check_service_status` reports INC-4471, so the agent gives the incident and ETA plus the
+KB-205 steps, and **doesn't** call `create_ticket`.
+
+Other prompts worth trying: "Find all employees named Rahul" (the agent asks which one you mean),
+"Who is Zara Khan? Raise a ticket" (not found, no ticket), and "What open tickets does Priya Sharma
+have?" (reads back tickets from earlier runs).
+
+### Approvals
+
+`create_ticket` is wrapped in MAF's `ApprovalRequiredAIFunction`. The model calls it, MAF pauses
+the run, and the console shows the proposed ticket and asks `[y/N]`. In a one-shot run with
+redirected input (for example in CI) the approval is denied automatically, so the agent never
+hangs. In an interactive session the answer is read from the same input as the requests, so you
+can script it by piping the prompt line followed by `y` or `n` into `dotnet run --project src/ServiceDeskAgent`.
+
+The model decides the actual order of calls, so paths can vary slightly between runs. The seed data
+and policy make the outcomes repeatable: outage means no ticket, an imminent deadline means P2.
+
 ## What a trace looks like
 
-One `make agent` run produces **a single trace** containing both the agent's and the gateway's spans:
+Each request is **one trace** in Langfuse, including the approval round-trip, the agent's spans
+and the gateway's spans. Demo prompt 1:
 
 ```
-invoke_agent poc-agent            AGENT       (MAF agent run, root)
-  chat poc-model                  GENERATION  (MAF chat call: model, messages, tokens)
-    POST                          SPAN        (HttpClient -> agentgateway, carries traceparent)
-      POST /v1/chat/completions   GENERATION  (agentgateway span: provider, prompt, completion, tokens)
-        POST <resource>.openai.azure.com:443   SPAN  (gateway -> Azure)
-  execute_tool get_current_time   TOOL        (when the model calls the tool)
+handle_request service-desk-agent        SPAN        (one per request; input = prompt, output = answer)
+  invoke_agent service-desk-agent        AGENT       (first agent run)
+    chat poc-model                       GENERATION  (MAF chat call: model, messages, tokens)
+      POST                               SPAN        (HttpClient -> agentgateway, carries traceparent)
+        POST /v1/chat/completions        GENERATION  (agentgateway span: provider, prompt, completion, tokens)
+          POST <resource>.openai.azure.com:443   SPAN  (gateway -> Azure)
+    find_employee                        TOOL
+    chat poc-model                       GENERATION  (model asks for five lookups at once)
+    check_service_status                 TOOL  \
+    get_device                           TOOL   |  started within ~2 ms of each other,
+    get_open_tickets                     TOOL   |  overlapping SQLite queries
+    search_knowledge_base                TOOL   |
+    get_current_time                     TOOL  /
+    chat poc-model                       GENERATION  (proposes create_ticket -> approval prompt)
+  invoke_agent service-desk-agent        AGENT       (second run, after the operator answers)
+    create_ticket                        TOOL        (only if approved)
+    chat poc-model                       GENERATION  (final answer)
 ```
+
+Demo prompt 2 has no second agent run and no `create_ticket`. Its `find_employee` output shows the
+two matches.
 
 Observations from the POC:
 
@@ -161,6 +264,7 @@ Image tags live in `.env.example` (never `latest`):
 | .NET base images | sdk 10.0.404 / runtime 10.0.15 |
 | Microsoft.Agents.AI(.OpenAI) | 1.28.0 |
 | OpenTelemetry .NET | 1.21.0 |
+| Microsoft.Data.Sqlite | 10.0.15 |
 
 ## Troubleshooting
 
@@ -173,6 +277,14 @@ Image tags live in `.env.example` (never `latest`):
 - **Empty answer with `finish_reason: content_filter`**: that is Azure's content filter on your
   deployment, not the gateway. The PII filter can flag harmless short replies. Rephrase the prompt,
   or adjust the deployment's content filter in Azure AI Foundry.
+- **HTTP 400 `content_filter` on every demo prompt** (`personally_identifiable_information`,
+  sub-category `Person`): the deployment's guardrail blocks person names (Name Protection), and the
+  demo is built around employee names. Use a deployment whose guardrail only annotates names, or
+  Azure's default policy, and set `AZURE_OPENAI_DEPLOYMENT` in `.env`. Then run
+  `docker compose --env-file .env up -d agentgateway`. This POC uses `gpt-5.4`. To see which
+  guardrail each deployment uses: `az cognitiveservices account deployment list -g <rg> -n <resource> --query "[].{name:name, policy:properties.raiPolicyName}" -o table`.
+- **Demo shows an old ticket instead of asking for approval**: tickets persist in
+  `data/servicedesk.db`, and the agent doesn't duplicate an open ticket. Run `make db-reset`.
 - **Gateway returns 401/404 from Azure**: check `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`.
   After editing `.env`, run `docker compose --env-file .env up -d agentgateway` to apply it.
 - **First `make up` is slow**: Langfuse runs database migrations on first boot. `make up` waits up to 5 minutes.
@@ -193,5 +305,6 @@ config/agentgateway/          gateway config (Azure OpenAI provider + tracing)
 config/otel-collector/        collector config (OTLP in, Langfuse out)
 scripts/                      setup / up / urls / health / clean / help (PowerShell 7)
 src/ServiceDeskAgent/         the Microsoft Agent Framework agent + Dockerfile
+data/                         the service desk SQLite database (git-ignored, created on first run)
 openspec/                     the OpenSpec specs and changes for this POC
 ```
