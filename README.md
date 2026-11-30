@@ -1,4 +1,4 @@
-# agentgateway + Langfuse + OpenTelemetry POC
+# agentgateway + Langfuse + OpenTelemetry
 
 A local proof of concept: a **Microsoft Agent Framework** agent (.NET 10) calls Azure OpenAI
 **only through agentgateway**, and every run is traced end to end into a self-hosted
