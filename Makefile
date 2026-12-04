@@ -6,7 +6,14 @@
 .DEFAULT_GOAL := help
 
 COMPOSE := docker compose --env-file .env
-PWSH    := pwsh -NoProfile -ExecutionPolicy Bypass -File
+# GNU Make on Windows cannot start pwsh through a bare PATH lookup when PowerShell 7 comes
+# from the Microsoft Store (pwsh.exe is a 0-byte app execution alias), so resolve a full path.
+ifeq ($(OS),Windows_NT)
+PWSH_BIN := $(or $(wildcard $(subst \,/,$(ProgramFiles))/PowerShell/7/pwsh.exe),$(wildcard $(subst \,/,$(LOCALAPPDATA))/Microsoft/WindowsApps/pwsh.exe),pwsh)
+else
+PWSH_BIN := pwsh
+endif
+PWSH    := "$(PWSH_BIN)" -NoProfile -ExecutionPolicy Bypass -File
 AGENT   := src/ServiceDeskAgent
 
 # Pull in .env as make variables (NOT exported). Only the `agent` target exports what the
@@ -73,4 +80,4 @@ agent-docker: ## Run the agent as a container in the stack; optional p="prompt"
 	$(COMPOSE) --profile agent run --rm --build agent $(PROMPT_ARG)
 
 db-reset: ## Delete the service desk SQLite database; the next agent run re-creates it from the seed
-	pwsh -NoProfile -Command "Remove-Item -Force -ErrorAction SilentlyContinue data/servicedesk.db, data/servicedesk.db-journal; 'data/servicedesk.db removed'"
+	"$(PWSH_BIN)" -NoProfile -Command "Remove-Item -Force -ErrorAction SilentlyContinue data/servicedesk.db, data/servicedesk.db-journal; 'data/servicedesk.db removed'"
